@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>Mis Finanzas</title>
+<meta name="description" content="Control sencillo de ingresos y gastos. Los datos se quedan en tu dispositivo.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f9f9f9">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0b0b0b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icono-192.png">
+<link rel="apple-touch-icon" href="icono-192.png">
+<meta name="apple-mobile-web-app-title" content="Finanzas">
+<link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+<header id="mes">
+  <button data-accion="mes" data-paso="-1" aria-label="Mes anterior">‹</button>
+  <h1 id="nombre-mes" aria-live="polite"></h1>
+  <button data-accion="mes" data-paso="1" aria-label="Mes siguiente">›</button>
+</header>
+<main id="vista"></main>
+<nav aria-label="Secciones">
+  <button data-vista="inicio">Inicio</button>
+  <button data-vista="movimientos">Movimientos</button>
+  <button class="mas" data-accion="nuevo" aria-label="Agregar movimiento">+</button>
+  <button data-vista="presupuesto">Presupuesto</button>
+  <button data-vista="ajustes">Ajustes</button>
+</nav>
+<dialog id="dialogo" aria-labelledby="titulo-dialogo"><form id="formulario" novalidate></form></dialog>
+<div id="aviso" role="status"></div>
+<div id="globo" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
