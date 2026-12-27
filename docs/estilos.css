@@ -51,6 +51,9 @@ input:not([type=checkbox]):not([type=radio]),select{width:100%;min-height:46px;b
 label.campo{display:block;margin-bottom:14px;font-size:14px;color:var(--tinta2)}label.campo input,label.campo select{margin-top:4px;color:var(--tinta);font-size:16px}
 dialog{border:0;border-radius:18px;padding:20px;width:min(480px,calc(100vw - 20px));max-height:calc(100dvh - 20px);overflow:auto;background:var(--tarjeta);color:var(--tinta)}
 dialog::backdrop{background:rgba(0,0,0,.5)}
+ol{padding-left:22px;margin:0 0 14px}li{margin-bottom:12px}li .boton{margin-top:6px}
+.aviso-banco{border-top:1px solid var(--linea);padding:12px 0}.aviso-banco label.sel{display:flex;gap:12px;align-items:center;min-height:44px}.aviso-banco .sel input{width:22px;height:22px;flex:none;accent-color:var(--acento)}
+.aviso-banco .txt{flex:1;min-width:0;overflow-wrap:anywhere}.aviso-banco .txt span{display:block}.aviso-banco select{margin-top:4px}
 dialog h2{font-size:19px}
 input.grande:not([type=checkbox]){font-size:32px;font-weight:650;min-height:64px}
 .error{color:var(--critico);font-size:14px;margin:-6px 0 12px}

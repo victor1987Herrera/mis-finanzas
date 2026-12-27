@@ -1,0 +1,114 @@
+// Lector de avisos de Banco de Chile para Mis Finanzas.
+// Vive en tu cuenta de Google, solo lee, y responde únicamente a quien tenga la clave.
+// No compartas este código una vez copiado: incluye tu clave.
+const CLAVE = '__CLAVE__';
+const REMITENTES = ['enviodigital@bancochile.cl', 'serviciodetransferencias@bancochile.cl', 'serviciotransferencias@bancochile.cl'];
+const ASUNTOS = ['Cargo en Cuenta', 'Compra con Tarjeta de Crédito', 'Transferencia a Terceros', 'Transferencias de Fondos', 'Aviso de transferencia de fondos', 'Pago de Comercios', 'Comprobante Pago Credito Consumo'];
+const POR_TANDA = 50;
+
+function doPost(e) {
+  let r;
+  try {
+    const p = JSON.parse(e.postData.contents);
+    r = CLAVE.length < 32 || p.clave !== CLAVE ? {error: 'clave'} : buscar(p);
+  } catch (x) { r = {error: 'lectura'}; }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function buscar(p) {
+  const desde = Math.floor(Number(p.desde)), vistos = new Set(p.vistos || []);
+  if (!(desde > 0)) return {error: 'fecha'};
+  const q = `from:(${REMITENTES.join(' OR ')}) subject:(${ASUNTOS.map(a => `"${a}"`).join(' OR ')}) after:${desde}`;
+  const ids = [];
+  let pagina;
+  do {
+    const r = Gmail.Users.Messages.list('me', {q, maxResults: 500, pageToken: pagina});
+    (r.messages || []).forEach(m => { if (!vistos.has(m.id)) ids.push(m.id); });
+    pagina = r.nextPageToken;
+  } while (pagina);
+
+  const correos = ids.slice(0, POR_TANDA).map(id => {
+    const m = Gmail.Users.Messages.get('me', id, {format: 'full'});
+    const cab = n => ((m.payload.headers || []).find(h => h.name.toLowerCase() === n) || {value: ''}).value;
+    const de = (cab('from').match(/[\w.+-]+@[\w.-]+/g) || ['']).pop().toLowerCase();
+    return {id, texto: REMITENTES.includes(de) ? aTexto(cuerpo(m.payload)) : ''};
+  });
+  return Object.assign({faltan: Math.max(0, ids.length - POR_TANDA)}, clasificar(correos));
+}
+
+function cuerpo(parte) {
+  if (parte.parts && parte.parts.length) {
+    const textos = parte.parts.map(cuerpo).filter(Boolean);
+    return textos.sort((a, b) => b.length - a.length)[0] || '';
+  }
+  if (!/^text\//.test(parte.mimeType || '') || !parte.body || !parte.body.data) return '';
+  const d = parte.body.data, blob = Utilities.newBlob(typeof d === 'string' ? Utilities.base64DecodeWebSafe(d) : d);
+  const t = blob.getDataAsString('UTF-8');
+  return t.includes('\ufffd') ? blob.getDataAsString('ISO-8859-1') : t;
+}
+
+/* ---- Lectura del texto (sin servicios de Google, para poder probarla) ---- */
+function aTexto(html) {
+  const ent = {nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú', ntilde: 'ñ', Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú', Ntilde: 'Ñ', ordm: 'º', deg: '°'};
+  return html.replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ').replace(/<[^>]+>/g, ' ')
+    .replace(/&#x([\da-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(+n))
+    .replace(/&(\w+);/g, (t, n) => ent[n] || t).replace(/\|/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function centavos(t) { return Math.round(Number(t.replace(/\./g, '').replace(',', '.')) * 100); }
+
+function fechaLarga(t) {
+  const meses = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+  const m = t.match(/(\d{1,2}) de ([a-z]+)(?: de)? (\d{4})/i), i = m ? meses.indexOf(m[2].toLowerCase()) : -1;
+  return i < 0 ? null : `${m[3]}-${String(i + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
+const MONTO = '\\$\\s?(\\d{1,3}(?:\\.\\d{3})*(?:,\\d{1,2})?)(?![\\d.]*\\d)';
+
+function leerAviso(t) {
+  let m = t.match(new RegExp(`una compra por (US)?${MONTO} (?:con|en) .{0,40}?\\*+(\\d{4}) en (.+?) el (\\d\\d)/(\\d\\d)/(\\d{4}) \\d\\d:\\d\\d`, 'i'));
+  if (m) return {tipo: 'gasto', moneda: m[1] ? 'USD' : 'CLP', monto: centavos(m[2]), nombre: m[4].trim(), medio: m[3], fecha: `${m[7]}-${m[6]}-${m[5]}`};
+
+  const monto = (t.match(new RegExp(`Monto(?: total| Pagado)? ${MONTO} (?!\\d+ \\$)`, 'i')) || [])[1];
+  if (!monto) return null;
+  const base = {tipo: 'gasto', moneda: 'CLP', monto: centavos(monto), fecha: fechaLarga(t)};
+  if (/realizado una transferencia a terceros/i.test(t)) {
+    m = t.match(/Destino Nombre y Apellido (.+?) Rut /i);
+    return m && Object.assign(base, {nombre: m[1], clase: 'transferencia'});
+  }
+  if ((m = t.match(/usted ha efectuado una transferencia de fondos a (.+?), el d/i))) return Object.assign(base, {nombre: m[1], clase: 'transferencia'});
+  if (/comprobante de pago electr/i.test(t)) {
+    m = t.match(/ Comercio (.+?) Detalle del pago/i);
+    const det = (t.match(/Precio Cantidad Monto (.+?) Monto total/i) || ['', ''])[1];
+    const items = [...det.matchAll(/(.+?) \$\s?[\d.,]+ \d+ \$\s?[\d.,]+ ?/g)].map(x => x[1].trim());
+    return m && Object.assign(base, {nombre: m[1], detalle: items.join(', ').slice(0, 80)});
+  }
+  if (/Pago de Cuota de tu Cr.dito/i.test(t)) {
+    m = t.match(/el d.a (\d\d)\/(\d\d)\/(\d{4})/i);
+    return m && Object.assign(base, {nombre: 'Cuota crédito de consumo', clase: 'credito', fecha: `${m[3]}-${m[2]}-${m[1]}`});
+  }
+  if ((m = t.match(/nuestro\(a\) cliente \*? ?(.+?) ?\*? ha efectuado una transferencia de fondos a tu cuenta/i))) return Object.assign(base, {tipo: 'ingreso', nombre: m[1], clase: 'recibida'});
+  return null;
+}
+
+const palabras = n => n.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().match(/[a-z]{2,}/g) || [];
+
+function clasificar(correos) {
+  const titulares = new Set();
+  correos.forEach(c => {
+    const m = c.texto.match(/(?:^| )((?:[^\s:]+ ){1,5}[^\s:]+): Te informamos que se ha realizado una compra/) || c.texto.match(/Estimado\(a\):? \*? ?(.+?) ?\*? Te informamos que has realizado/i);
+    if (m) palabras(m[1]).forEach(p => titulares.add(p));
+  });
+  const esTitular = n => palabras(n).length > 1 && palabras(n).every(p => titulares.has(p));
+  const avisos = [], ignorados = [], sinLeer = [];
+  correos.forEach(c => {
+    const a = leerAviso(c.texto);
+    if (!a || !a.fecha || !(a.monto > 0)) return sinLeer.push(c.id);
+    // Copia que el banco manda al destinatario de una transferencia hecha por el titular.
+    if (a.clase === 'recibida' && esTitular(a.nombre)) return ignorados.push(c.id);
+    if (a.clase === 'recibida' && !titulares.size) return sinLeer.push(c.id);
+    if (a.clase === 'transferencia' && esTitular(a.nombre)) a.propia = true;
+    avisos.push(Object.assign({id: c.id}, a));
+  });
+  return {avisos, ignorados, sinLeer};
+}

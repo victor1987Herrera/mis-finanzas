@@ -7,7 +7,7 @@ export const CATEGORIAS = [
   ['sueldo','Sueldo','💼','ingreso'],['extra','Extra','✨','ingreso'],['otros-ing','Otros','💰','ingreso'],
 ].map(([id,nombre,icono,tipo]) => ({id,nombre,icono,tipo}));
 
-export const estadoNuevo = moneda => ({version:1, moneda, movimientos:[], fijos:[], presupuestos:{}, categorias:structuredClone(CATEGORIAS), respaldo:null});
+export const estadoNuevo = moneda => ({version:1, moneda, movimientos:[], fijos:[], presupuestos:{}, categorias:structuredClone(CATEGORIAS), respaldo:null, descartados:[]});
 
 // Devuelve centavos, o null si no es un monto claro. Acepta 1500, 1,500.50 y 1.500,50
 export function leerMonto(texto) {
@@ -69,7 +69,9 @@ export function leerRespaldo(texto) {
   if (!d.movimientos.every(m => comun(m) && fecha(m.fecha))) malo();
   if (!d.fijos.every(f => comun(f) && mesOk(f.ultimo) && Number.isInteger(f.dia) && f.dia >= 1 && f.dia <= 31)) malo();
   if (!Object.entries(d.presupuestos).every(([k, v]) => ids.has(k) && cent(v))) malo();
-  return {version:1, moneda:d.moneda, movimientos:d.movimientos, fijos:d.fijos, presupuestos:d.presupuestos, categorias:d.categorias, respaldo:str(d.respaldo) ? d.respaldo : null};
+  const textos = x => Array.isArray(x) ? x.filter(str) : [];
+  if (!d.movimientos.every(m => [m.correo, m.comercio].every(x => x === undefined || str(x)))) malo();
+  return {version:1, descartados:textos(d.descartados), moneda:d.moneda, movimientos:d.movimientos, fijos:d.fijos, presupuestos:d.presupuestos, categorias:d.categorias, respaldo:str(d.respaldo) ? d.respaldo : null};
 }
 
 export function aCSV(estado) {

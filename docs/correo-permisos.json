@@ -1,0 +1,10 @@
+{
+  "timeZone": "America/Santiago",
+  "runtimeVersion": "V8",
+  "exceptionLogging": "NONE",
+  "oauthScopes": ["https://www.googleapis.com/auth/gmail.readonly"],
+  "dependencies": {
+    "enabledAdvancedServices": [{"userSymbol": "Gmail", "serviceId": "gmail", "version": "v1"}]
+  },
+  "webapp": {"access": "ANYONE_ANONYMOUS", "executeAs": "USER_DEPLOYING"}
+}

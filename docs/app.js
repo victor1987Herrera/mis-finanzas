@@ -1,6 +1,7 @@
 import {estadoNuevo, leerMonto, fechaLocal, moverMes, aplicarFijos, resumen, leerRespaldo, aCSV} from './logica.js';
+import {clave, sugerir, repetido, enPesos, conocidos, limpiar} from './banco.js';
 
-const CLAVE = 'mis-finanzas-v1';
+const CLAVE = 'mis-finanzas-v1', CLAVE_CORREO = 'mis-finanzas-correo';
 const MONEDAS = {MXN:'Peso mexicano',USD:'Dólar',EUR:'Euro',ARS:'Peso argentino',BOB:'Boliviano',CLP:'Peso chileno',COP:'Peso colombiano',CRC:'Colón costarricense',DOP:'Peso dominicano',GTQ:'Quetzal',HNL:'Lempira',NIO:'Córdoba',PEN:'Sol peruano',PYG:'Guaraní',UYU:'Peso uruguayo',VES:'Bolívar'};
 const PAIS = {MX:'MXN',ES:'EUR',AR:'ARS',BO:'BOB',CL:'CLP',CO:'COP',CR:'CRC',DO:'DOP',GT:'GTQ',HN:'HNL',NI:'NIO',PE:'PEN',PY:'PYG',UY:'UYU',VE:'VES'};
 const $ = s => document.querySelector(s);
@@ -11,6 +12,8 @@ let danado = false;
 let estado = cargar();
 let vista = 'inicio', mes = fechaLocal().slice(0, 7), busqueda = '';
 let relojAviso;
+// La conexión con el correo se guarda aparte para que su clave nunca salga en un respaldo.
+let correo = cargarCorreo(), consultando = false;
 
 function cargar() {
   const inicial = () => estadoNuevo(PAIS[(navigator.language.split('-')[1] || '').toUpperCase()] || 'USD');
@@ -19,6 +22,11 @@ function cargar() {
   try { return leerRespaldo(t); }
   catch { danado = true; try { localStorage.setItem(CLAVE + '-danado', t); } catch {} return inicial(); }
 }
+function cargarCorreo() {
+  try { const c = JSON.parse(localStorage.getItem(CLAVE_CORREO)); if (c && typeof c.clave === 'string') return {...c, pendientes:limpiar(c.pendientes)}; } catch {}
+  return {clave:'', url:'', dolar:0, ultima:0, pendientes:[], sinLeer:[], ignorados:[]};
+}
+function guardarCorreo() { try { localStorage.setItem(CLAVE_CORREO, JSON.stringify(correo)); return true; } catch { aviso('No se pudo guardar en este dispositivo.'); return false; } }
 function guardar() {
   try { localStorage.setItem(CLAVE, JSON.stringify(estado)); return true; }
   catch { aviso('No se pudo guardar en este dispositivo. Descarga un respaldo en Ajustes.'); return false; }
@@ -75,10 +83,24 @@ function inicio() {
   const viejo = estado.movimientos.length >= 10 && (!estado.respaldo || Date.now() - Date.parse(estado.respaldo) > 30 * 864e5);
   return `<div class="saldo"><span class="sub">${r.ingreso >= r.gasto ? 'Te queda este mes' : 'Gastaste de más este mes'}</span><strong>${dinero(Math.abs(r.ingreso - r.gasto))}</strong>
     <div class="dos"><div><span class="sub"><i class="punto ing"></i>Ingresos</span><b>${dinero(r.ingreso)}</b></div><div><span class="sub"><i class="punto gas"></i>Gastos</span><b>${dinero(r.gasto)}</b></div></div></div>
+  ${tarjetaBanco()}
   ${viejo ? `<section><p>${estado.respaldo ? 'Hace más de un mes que no guardas una copia de tus datos.' : 'Aún no has guardado una copia de tus datos.'}</p><button class="boton" data-accion="exportar">Descargar respaldo</button></section>` : ''}
   ${cats.length ? `<section><h2>En qué se fue</h2>${cats.map(([id, v]) => `<div class="barra-fila"><div><span>${esc(cat(id).icono)} ${esc(cat(id).nombre)}</span><span class="monto">${dinero(v)}</span></div><div class="pista" data-globo="${esc(cat(id).nombre)}: ${Math.round(v / r.gasto * 100)}% de tus gastos"><i style="width:${v / cats[0][1] * 100}%"></i></div></div>`).join('')}</section>` : ''}
   ${grafica()}
   ${movs.length ? `<section><h2>Lo más reciente</h2>${lista(movs.slice(0, 5))}</section>` : `<section><p>No hay movimientos en ${nombreMes(mes)}.</p><button class="boton principal" data-accion="nuevo">Agregar movimiento</button></section>`}`;
+}
+
+function tarjetaBanco() {
+  if (!correo.url) return '';
+  const n = correo.pendientes.length;
+  return n ? `<section><p><b>${n === 1 ? 'Hay 1 movimiento nuevo' : `Hay ${n} movimientos nuevos`} del banco.</b></p><button class="boton principal" data-accion="revisar">Revisar y agregar</button></section>`
+    : `<p class="sub">${consultando ? 'Buscando correos del banco…' : `Banco al día${correo.ultima ? `, ${new Date(correo.ultima).toLocaleString('es', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})}` : ''}.`}</p>`;
+}
+function ajustesBanco() {
+  if (!correo.url) return `<section><h2>Banco de Chile</h2><p class="sub">Trae tus compras y transferencias desde los avisos que el banco manda a tu Gmail.</p><button class="boton principal" data-accion="conectar">Conectar mi correo</button></section>`;
+  const f = correo.sinLeer.length;
+  return `<section><h2>Banco de Chile</h2><p class="sub">Conectado. Los pagos de tarjeta no se importan, porque esas compras ya cuentan como gasto.${f ? ` ${f === 1 ? 'Hay 1 aviso que no se pudo leer' : `Hay ${f} avisos que no se pudieron leer`}; revísalos en tu correo.` : ''}</p>
+    <div class="botones"><button class="boton principal" data-accion="buscar-correo" ${consultando ? 'disabled' : ''}>${consultando ? 'Buscando…' : 'Buscar ahora'}</button><button class="boton" data-accion="desconectar">Desconectar</button></div></section>`;
 }
 
 function resultados() {
@@ -102,6 +124,7 @@ function ajustes() {
   const propias = estado.categorias.filter(c => c.id.startsWith('p-'));
   return `<section><h2>Respaldo</h2><p class="sub">Tus datos viven solo en este dispositivo. Descarga una copia cada mes; también sirve para pasarlos a otro.${estado.respaldo ? ` Última copia: ${new Date(estado.respaldo).toLocaleDateString('es')}.` : ''}</p>
     <div class="botones"><button class="boton principal" data-accion="exportar">Descargar respaldo</button><button class="boton" data-accion="importar">Restaurar respaldo</button><button class="boton" data-accion="csv">Descargar para Excel</button></div><input type="file" id="archivo" accept=".json,application/json" hidden></section>
+  ${ajustesBanco()}
   <section><h2>Moneda</h2><select id="moneda" aria-label="Moneda">${Object.entries({...(MONEDAS[estado.moneda] ? {} : {[estado.moneda]:estado.moneda}), ...MONEDAS}).map(([k, v]) => `<option value="${k}" ${k === estado.moneda ? 'selected' : ''}>${v} (${k})</option>`).join('')}</select><p class="sub" style="margin:8px 0 0">Cambia el símbolo, no convierte los montos.</p></section>
   <section><h2>Movimientos fijos</h2>${estado.fijos.length ? estado.fijos.map(f => `<div class="fila"><span class="emoji" aria-hidden="true">${esc(cat(f.categoria).icono)}</span><span class="txt"><span>${esc(f.nota || cat(f.categoria).nombre)}</span><span class="sub">${f.tipo === 'ingreso' ? '+' : '−'}${dinero(f.monto)}, día ${f.dia}</span></span><button class="boton" data-accion="quitar-fijo" data-id="${esc(f.id)}">Quitar</button></div>`).join('') : '<p class="sub">Al agregar un movimiento, marca “Se repite cada mes” y se registrará solo.</p>'}</section>
   <section><h2>Tus categorías</h2>${propias.map(c => `<div class="fila"><span class="emoji" aria-hidden="true">${esc(c.icono)}</span><span class="txt"><span>${esc(c.nombre)}</span><span class="sub">${c.tipo === 'gasto' ? 'Gasto' : 'Ingreso'}</span></span><button class="boton" data-accion="quitar-cat" data-id="${esc(c.id)}">Quitar</button></div>`).join('')}<button class="boton" data-accion="nueva-cat">Agregar categoría</button></section>
@@ -161,12 +184,97 @@ function quitar(coleccion, id, texto) {
   if (guardar()) aviso(texto, () => { estado[coleccion].splice(i, 0, x); guardar(); pintar(); });
 }
 
+/* ---------- Correo del banco ---------- */
+function descartar(ids) { estado.descartados = [...new Set([...estado.descartados, ...ids])].slice(-3000); }
+
+async function consultar(vistos) {
+  const r = await fetch(correo.url, {method:'POST', body:JSON.stringify({clave:correo.clave, desde:Math.floor((correo.ultima ? correo.ultima - 7 * 864e5 : Date.now() - 30 * 864e5) / 1000), vistos}), credentials:'omit', signal:AbortSignal.timeout(120000)});
+  const d = await r.json();
+  if (d.error) throw new Error(d.error === 'clave' ? 'La clave no coincide. Desconecta y vuelve a conectar tu correo.' : 'Google no pudo leer tus correos. Intenta más tarde.');
+  return d;
+}
+async function buscarCorreo(manual) {
+  if (!correo.url || consultando || (!manual && Date.now() - correo.ultima < 10 * 60e3)) return;
+  consultando = true; if (!$('#dialogo').open) pintar();
+  const inicio = Date.now(), url = correo.url; let nuevos = 0;
+  try {
+    for (let i = 0; i < 40; i++) {
+      const vistos = [...new Set([...conocidos(estado), ...correo.pendientes.map(a => a.id), ...correo.sinLeer, ...correo.ignorados])];
+      const d = await consultar(vistos);
+      if (correo.url !== url) return;
+      const ya = new Set(vistos), lista = limpiar(d.avisos).filter(a => !ya.has(a.id)), textos = x => (Array.isArray(x) ? x : []).filter(t => typeof t === 'string');
+      const malos = textos((d.avisos || []).map(a => a?.id)).filter(id => !ya.has(id) && !lista.some(a => a.id === id));
+      correo.pendientes = [...correo.pendientes, ...lista].sort((a, b) => b.fecha.localeCompare(a.fecha));
+      correo.sinLeer = [...new Set([...correo.sinLeer, ...textos(d.sinLeer), ...malos])].slice(-500); correo.ignorados = [...new Set([...correo.ignorados, ...textos(d.ignorados)])].slice(-500);
+      nuevos += lista.length; if (!guardarCorreo()) return;
+      if (!d.faltan) { correo.ultima = inicio; guardarCorreo(); break; }
+    }
+    if (manual) aviso(nuevos ? `Movimientos encontrados: ${nuevos}` : 'No hay movimientos nuevos');
+  } catch (x) {
+    if (manual) aviso(x.name === 'TypeError' || x.name === 'SyntaxError' ? 'No se pudo conectar. Revisa tu internet y que la aplicación web permita acceso a “Cualquier usuario”.' : x.name === 'TimeoutError' ? 'Google tardó demasiado. Intenta de nuevo.' : x.message);
+  } finally { consultando = false; if (!$('#dialogo').open) pintar(); }
+}
+
+function revisar() {
+  const lista = [...correo.pendientes], dolares = lista.some(a => a.moneda === 'USD');
+  if (!lista.length) return;
+  const valor = a => a.moneda === 'USD' ? 'US$' + (a.monto / 100).toFixed(2).replace('.', ',') : dinero(a.monto);
+  abrir('Movimientos del banco', `<p class="sub">Revisa la categoría. La app recordará lo que elijas para cada comercio. Los que desmarques se descartan.${estado.moneda === 'CLP' ? '' : ' Los montos están en pesos chilenos: cambia la moneda en Ajustes.'}</p>
+    ${dolares ? `<label class="campo">Valor del dólar en pesos<input name="dolar" inputmode="decimal" autocomplete="off" placeholder="Ej.: 950" value="${correo.dolar ? editable(correo.dolar) : ''}"></label>` : ''}
+    ${lista.map((a, i) => { const dup = repetido(estado, a, enPesos(a, correo.dolar)), s = sugerir(estado, a);
+      const nota = dup ? 'Parece que ya lo anotaste' : a.propia ? 'Entre tus propias cuentas' : a.clase === 'transferencia' ? 'Transferencia enviada' : a.clase === 'recibida' ? 'Transferencia recibida' : a.medio ? `Tarjeta o cuenta ${a.medio}` : a.detalle;
+      return `<div class="aviso-banco"><label class="sel"><input type="checkbox" name="usar" value="${i}" ${dup || a.propia ? '' : 'checked'}><span class="txt"><span>${esc(a.nombre)}</span><span class="sub">${aFecha(a.fecha).toLocaleDateString('es', {day:'numeric', month:'short'})}${nota ? ` · ${esc(nota)}` : ''}</span></span><span class="monto">${a.tipo === 'ingreso' ? '+' : '−'}${valor(a)}</span></label>
+      <select name="cat${i}" aria-label="Categoría de ${esc(a.nombre)}">${estado.categorias.filter(c => c.tipo === a.tipo).map(c => `<option value="${esc(c.id)}" ${c.id === s ? 'selected' : ''}>${esc(c.icono)} ${esc(c.nombre)}</option>`).join('')}</select></div>`; }).join('')}`, 'Listo', d => {
+    const usar = new Set(d.getAll('usar').map(Number)), dolar = leerMonto(d.get('dolar') || '') || 0;
+    if (!dolar && lista.some((a, i) => usar.has(i) && a.moneda === 'USD')) { error('Escribe el valor del dólar para agregar las compras en US$.'); $('#formulario').dolar.focus(); return; }
+    if (dolar) correo.dolar = dolar;
+    const ya = conocidos(estado), fuera = [];
+    lista.forEach((a, i) => {
+      if (!usar.has(i)) return fuera.push(a.id);
+      if (ya.has(a.id)) return;
+      const nota = `${a.nombre}${a.detalle ? `: ${a.detalle}` : ''}${a.moneda === 'USD' ? ` (${valor(a)})` : ''}`.slice(0, 80);
+      estado.movimientos.push({id:nuevoId(), tipo:a.tipo, monto:enPesos(a, dolar), categoria:d.get('cat' + i), nota, fecha:a.fecha, correo:a.id, comercio:clave(a.nombre)});
+    });
+    descartar(fuera);
+    if (!guardar()) return;
+    const hechos = new Set(lista.map(a => a.id)); correo.pendientes = correo.pendientes.filter(a => !hechos.has(a.id)); guardarCorreo();
+    cerrar(); pintar(); aviso(`Agregados: ${usar.size}${fuera.length ? `. Descartados: ${fuera.length}` : ''}`);
+  });
+}
+
+async function copiar(texto, b) {
+  try { await navigator.clipboard.writeText(texto); b.textContent = 'Copiado ✓'; } catch { error('Tu navegador no permitió copiar. Prueba en Chrome.'); }
+}
+const traer = async f => { const r = await fetch(f); if (!r.ok) throw 0; return r.text(); };
+function conectar() {
+  if (!correo.clave) { correo.clave = [...crypto.getRandomValues(new Uint8Array(32))].map(b => b.toString(16).padStart(2, '0')).join(''); if (!guardarCorreo()) return; }
+  abrir('Conectar mi correo', `<p class="sub">Se hace una vez, de preferencia en una computadora. Crea un lector gratuito dentro de tu cuenta de Google, con permiso de solo lectura.</p>
+    <ol><li>Abre <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">un proyecto nuevo de Apps Script</a> con el Gmail donde te escribe el banco.</li>
+    <li>En <b>Configuración del proyecto</b> (engranaje), marca <b>Mostrar el archivo de manifiesto “appsscript.json”</b>.</li>
+    <li>Vuelve al <b>Editor</b>. Reemplaza todo el contenido de <b>appsscript.json</b> por los permisos.<br><button class="boton" type="button" data-accion="copiar-permisos">Copiar permisos</button></li>
+    <li>Reemplaza todo el contenido de <b>Código.gs</b> por el código, y guarda ambos archivos.<br><button class="boton" type="button" data-accion="copiar-codigo">Copiar código</button></li>
+    <li>Toca <b>Implementar &gt; Nueva implementación</b>, tipo <b>Aplicación web</b>. Ejecutar como: <b>Yo</b>. Acceso: <b>Cualquier usuario</b>. Luego <b>Implementar</b> y autoriza.<br><span class="sub">Google avisará que no verificó la app: es la tuya. Entra en Configuración avanzada para continuar.</span></li>
+    <li>Copia la <b>URL de la aplicación web</b> y pégala aquí.</li></ol>
+    <label class="campo">URL de la aplicación web<input name="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
+    <p class="sub">El código copiado incluye una clave secreta. No lo compartas.</p>`, 'Conectar', d => {
+    const url = d.get('url').trim();
+    if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return error('La URL debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
+    correo.url = url; correo.ultima = 0; if (!guardarCorreo()) return; if (!estado.movimientos.length && estado.moneda !== 'CLP') { estado.moneda = 'CLP'; guardar(); } cerrar(); buscarCorreo(true);
+  });
+}
+
 const acciones = {
+  conectar, revisar,
+  'buscar-correo': () => buscarCorreo(true),
+  'copiar-permisos': async b => { try { copiar(await traer('correo-permisos.json'), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
+  'copiar-codigo': async b => { try { copiar((await traer('correo.gs.txt')).replace('__CLAVE__', correo.clave), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
+  desconectar: () => abrir('¿Desconectar tu correo?', '<p>Los movimientos ya agregados se conservan. Para quitar también el lector, borra el proyecto en script.google.com.</p>', 'Desconectar', () => {
+    correo = {clave:'', url:'', dolar:correo.dolar, ultima:0, pendientes:[], sinLeer:[], ignorados:[]}; if (guardarCorreo()) aviso('Correo desconectado'); cerrar(); pintar(); }),
   mes: b => { mes = moverMes(mes, +b.dataset.paso); pintar(); },
   nuevo: () => formMovimiento(),
   editar: b => { const m = estado.movimientos.find(m => m.id === b.dataset.id); if (m) formMovimiento(m); },
   cerrar,
-  borrar: b => { cerrar(); quitar('movimientos', b.dataset.id, 'Movimiento borrado'); },
+  borrar: b => { cerrar(); const m = estado.movimientos.find(x => x.id === b.dataset.id); if (m?.correo) descartar([m.correo]); quitar('movimientos', b.dataset.id, 'Movimiento borrado'); },
   'quitar-fijo': b => quitar('fijos', b.dataset.id, 'Ya no se repetirá'),
   'quitar-cat': b => {
     const id = b.dataset.id;
@@ -221,9 +329,9 @@ function globo(e) {
 document.addEventListener('scroll', () => $('#globo').hidden = true, {passive:true});
 
 function registrarFijos() { const n = aplicarFijos(estado, fechaLocal(), nuevoId); if (n) { if (!$('#dialogo').open) pintar(); if (guardar()) aviso(n === 1 ? 'Se registró 1 movimiento fijo' : `Se registraron ${n} movimientos fijos`); } }
-addEventListener('storage', e => { if (e.key === CLAVE) { estado = cargar(); if ($('#dialogo').open) cerrar(); pintar(); } });
-document.addEventListener('visibilitychange', () => { if (!document.hidden) registrarFijos(); });
-pintar(); registrarFijos();
+addEventListener('storage', e => { if (e.key === CLAVE_CORREO) { correo = cargarCorreo(); if (!$('#dialogo').open) pintar(); } if (e.key === CLAVE) { estado = cargar(); if ($('#dialogo').open) cerrar(); pintar(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { registrarFijos(); buscarCorreo(); } });
+pintar(); registrarFijos(); buscarCorreo();
 if (danado) aviso('Los datos guardados estaban dañados. Restaura tu último respaldo en Ajustes.');
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
