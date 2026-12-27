@@ -30,6 +30,14 @@ export function repetido(estado, a, monto) {
   return estado.movimientos.some(m => !m.correo && m.tipo === a.tipo && m.monto === monto && Math.abs(dia(m.fecha) - dia(a.fecha)) <= 2);
 }
 
+// Código para pasar la conexión a otro dispositivo: ID del lector + clave.
+export function codigoConexion(c) { const m = /\/macros\/s\/([\w-]+)\/exec$/.exec(c.url); return m ? `${m[1]}.${c.clave}` : null; }
+// Acepta el código solo o el enlace completo del QR; null si no es válido.
+export function leerConexion(t) {
+  const m = /^(?:https?:\/\/\S+#conectar=)?([\w-]{10,200})\.([0-9a-f]{64})$/.exec(String(t).trim());
+  return m ? {url:`https://script.google.com/macros/s/${m[1]}/exec`, clave:m[2]} : null;
+}
+
 export const enPesos = (a, dolar) => a.moneda === 'USD' ? (dolar ? Math.round(a.monto * dolar / 1e4) * 100 : null) : a.monto;
 
 export const conocidos = estado => new Set([...estado.movimientos.map(m => m.correo).filter(Boolean), ...estado.descartados]);

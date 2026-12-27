@@ -1,5 +1,6 @@
 import {estadoNuevo, leerMonto, fechaLocal, moverMes, aplicarFijos, resumen, leerRespaldo, aCSV} from './logica.js';
-import {clave, sugerir, repetido, enPesos, conocidos, limpiar} from './banco.js';
+import {clave, sugerir, repetido, enPesos, conocidos, limpiar, codigoConexion, leerConexion} from './banco.js';
+import {qr} from './qr.js';
 
 const CLAVE = 'mis-finanzas-v1', CLAVE_CORREO = 'mis-finanzas-correo';
 const MONEDAS = {MXN:'Peso mexicano',USD:'Dólar',EUR:'Euro',ARS:'Peso argentino',BOB:'Boliviano',CLP:'Peso chileno',COP:'Peso colombiano',CRC:'Colón costarricense',DOP:'Peso dominicano',GTQ:'Quetzal',HNL:'Lempira',NIO:'Córdoba',PEN:'Sol peruano',PYG:'Guaraní',UYU:'Peso uruguayo',VES:'Bolívar'};
@@ -97,10 +98,10 @@ function tarjetaBanco() {
     : `<p class="sub">${consultando ? 'Buscando correos del banco…' : `Banco al día${correo.ultima ? `, ${new Date(correo.ultima).toLocaleString('es', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})}` : ''}.`}</p>`;
 }
 function ajustesBanco() {
-  if (!correo.url) return `<section><h2>Banco de Chile</h2><p class="sub">Trae tus compras y transferencias desde los avisos que el banco manda a tu Gmail.</p><button class="boton principal" data-accion="conectar">Conectar mi correo</button></section>`;
+  if (!correo.url) return `<section><h2>Banco de Chile</h2><p class="sub">Trae tus compras y transferencias desde los avisos que el banco manda a tu Gmail.</p><button class="boton principal" data-accion="conectar">Conectar mi correo</button> <button class="boton" data-accion="tengo-codigo">Ya lo conecté en otro dispositivo</button></section>`;
   const f = correo.sinLeer.length;
   return `<section><h2>Banco de Chile</h2><p class="sub">Conectado. Los pagos de tarjeta no se importan, porque esas compras ya cuentan como gasto.${f ? ` ${f === 1 ? 'Hay 1 aviso que no se pudo leer' : `Hay ${f} avisos que no se pudieron leer`}; revísalos en tu correo.` : ''}</p>
-    <div class="botones"><button class="boton principal" data-accion="buscar-correo" ${consultando ? 'disabled' : ''}>${consultando ? 'Buscando…' : 'Buscar ahora'}</button><button class="boton" data-accion="desconectar">Desconectar</button></div></section>`;
+    <div class="botones"><button class="boton principal" data-accion="buscar-correo" ${consultando ? 'disabled' : ''}>${consultando ? 'Buscando…' : 'Buscar ahora'}</button><button class="boton" data-accion="pasar">Pasar al celular</button><button class="boton" data-accion="desconectar">Desconectar</button></div></section>`;
 }
 
 function resultados() {
@@ -263,7 +264,36 @@ function conectar() {
   });
 }
 
+function usarConexion(c) {
+  correo = {clave:c.clave, url:c.url, dolar:correo.dolar, ultima:0, pendientes:[], sinLeer:[], ignorados:[]};
+  if (!guardarCorreo()) return;
+  if (!estado.movimientos.length && estado.moneda !== 'CLP') { estado.moneda = 'CLP'; guardar(); }
+  vista = 'inicio'; cerrar(); pintar(); buscarCorreo(true);
+}
+function pasar() {
+  const enlace = `${location.origin}${location.pathname}#conectar=${codigoConexion(correo)}`, m = qr(enlace), n = m.length;
+  const d = m.flatMap((f, y) => f.map((o, x) => o ? `M${x + 4} ${y + 4}h1v1h-1z` : '')).join('');
+  abrir('Pasar al celular', `<p>Escanea este código con la cámara del celular y confirma allí.</p>
+    <svg class="qr" viewBox="0 0 ${n + 8} ${n + 8}" role="img" aria-label="Código QR con la conexión" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n + 8}v${n + 8}H0z"/><path fill="#000" d="${d}"/></svg>
+    <p class="sub">Contiene tu clave: no le tomes captura ni lo compartas. Pasa la conexión, no los movimientos ya agregados; para esos usa el respaldo.</p>`, 'Listo', cerrar);
+}
+// El celular llega aquí al escanear el QR. La clave se quita de la dirección de inmediato.
+function recibirEnlace() {
+  if (!location.hash.startsWith('#conectar=')) return;
+  const c = leerConexion(location.hash.slice(10)); history.replaceState(null, '', location.pathname);
+  if ($('#dialogo').open) cerrar();
+  if (!c) return aviso('El código no es válido. Vuelve a escanearlo.');
+  const codigo = codigoConexion(c);
+  abrir('¿Conectar este dispositivo?', `<p>Traerá aquí los movimientos de tu banco. Continúa solo si acabas de escanear el código desde tu propia computadora.${correo.url ? ' Reemplaza la conexión actual.' : ''}</p>
+    ${/iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone ? `<p class="sub">¿Usas la app desde el ícono en tu iPhone? No conectes aquí: copia el código, abre la app desde el ícono y pégalo en Ajustes &gt; Ya lo conecté en otro dispositivo.</p><p><button class="boton" type="button" data-accion="copiar-conexion" data-codigo="${esc(codigo)}">Copiar código</button></p>` : ''}`, 'Conectar', () => usarConexion(c));
+}
+
 const acciones = {
+  pasar,
+  'copiar-conexion': b => copiar(b.dataset.codigo, b),
+  'tengo-codigo': () => abrir('Usar una conexión existente', `<p>En el dispositivo ya conectado, abre <b>Ajustes &gt; Pasar al celular</b> y escanea el código con la cámara de este.</p><label class="campo">O pega aquí el código copiado<input name="codigo" autocomplete="off" autocapitalize="off" spellcheck="false"></label>`, 'Conectar', d => {
+    const c = leerConexion(d.get('codigo')); if (!c) return error('Ese código no es válido. Cópialo completo.'); usarConexion(c);
+  }),
   conectar, revisar,
   'buscar-correo': () => buscarCorreo(true),
   'copiar-permisos': async b => { try { copiar(await traer('correo-permisos.json'), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
@@ -329,9 +359,10 @@ function globo(e) {
 document.addEventListener('scroll', () => $('#globo').hidden = true, {passive:true});
 
 function registrarFijos() { const n = aplicarFijos(estado, fechaLocal(), nuevoId); if (n) { if (!$('#dialogo').open) pintar(); if (guardar()) aviso(n === 1 ? 'Se registró 1 movimiento fijo' : `Se registraron ${n} movimientos fijos`); } }
+addEventListener('hashchange', recibirEnlace);
 addEventListener('storage', e => { if (e.key === CLAVE_CORREO) { correo = cargarCorreo(); if (!$('#dialogo').open) pintar(); } if (e.key === CLAVE) { estado = cargar(); if ($('#dialogo').open) cerrar(); pintar(); } });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { registrarFijos(); buscarCorreo(); } });
-pintar(); registrarFijos(); buscarCorreo();
+pintar(); registrarFijos(); buscarCorreo(); recibirEnlace();
 if (danado) aviso('Los datos guardados estaban dañados. Restaura tu último respaldo en Ajustes.');
 navigator.storage?.persist?.();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -24,4 +24,9 @@ assert.equal(enPesos({moneda:'USD', monto:2000}, 95000), 1900000); assert.equal(
 assert.equal(limpiar([av, {...av, monto:-1}, {...av, fecha:'2026-02-31'}, null, {...av, id:'<b>'}]).length, 1);
 b.descartados.push('z'); assert.deepEqual([...conocidos(leerRespaldo(JSON.stringify(b)))], ['z']);
 const viejo = {...b}; delete viejo.descartados; assert.deepEqual(leerRespaldo(JSON.stringify(viejo)).descartados, []);
+const {codigoConexion, leerConexion} = await import('./docs/banco.js'), {qr} = await import('./docs/qr.js');
+const con = {url:'https://script.google.com/macros/s/AKfy_prueba-123/exec', clave:'ab'.repeat(32)}, cod = codigoConexion(con);
+assert.deepEqual(leerConexion(cod), con); assert.deepEqual(leerConexion(` https://x.example/app/#conectar=${cod} `), con);
+for (const x of ['', 'a.b', cod + '0', cod.replace('AKfy', 'AK/fy'), 'https://malo.example/' + cod]) assert.equal(leerConexion(x), null, x);
+assert.equal(qr('x'.repeat(230)).length, 53); assert.throws(() => qr('x'.repeat(600)));
 console.log('Todo bien');
