@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const ctx = vm.createContext({});
 vm.runInContext(readFileSync('docs/correo.gs.txt', 'utf8') + ';globalThis.x={aTexto,leerAviso,clasificar,doPost}', ctx);
 const {aTexto, clasificar} = ctx.x, plano = o => JSON.parse(JSON.stringify(o));
@@ -38,16 +39,16 @@ let lecturas = 0;
 const b64 = s => Buffer.from(s, 'utf8').toString('base64url');
 const g = vm.createContext({
   ContentService: {MimeType: {JSON: 1}, createTextOutput: t => ({setMimeType: () => t})},
-  Utilities: {base64DecodeWebSafe: s => Buffer.from(s, 'base64url'), newBlob: b => ({getDataAsString: c => Buffer.from(b).toString(c === 'UTF-8' ? 'utf8' : 'latin1')})},
+  Utilities: {DigestAlgorithm: {SHA_256: 1}, computeDigest: (_, t) => [...new Int8Array(createHash('sha256').update(t).digest())], base64DecodeWebSafe: s => Buffer.from(s, 'base64url'), newBlob: b => ({getDataAsString: c => Buffer.from(b).toString(c === 'UTF-8' ? 'utf8' : 'latin1')})},
   Gmail: {Users: {Messages: {
     list: () => { lecturas++; return {messages: ['ok', 'falso', 'visto'].map(id => ({id}))}; },
     get: (_, id) => ({payload: {headers: [{name: 'From', value: id === 'falso' ? '"enviodigital@bancochile.cl" <x@malo.example>' : 'Banco <enviodigital@bancochile.cl>'}], parts: [{mimeType: 'text/html', body: {data: b64(correos.cuenta)}}]}}),
   }}},
 });
 const K = 'k'.repeat(64);
-vm.runInContext(readFileSync('docs/correo.gs.txt', 'utf8').replace('__CLAVE__', K), g);
+vm.runInContext(readFileSync('docs/correo.gs.txt', 'utf8').replace('__HUELLA__', createHash('sha256').update(K).digest('hex')), g);
 const pedir = o => JSON.parse(g.doPost({postData: {contents: JSON.stringify(o)}}));
-assert.deepEqual(pedir({clave: 'mala', desde: 1}), {error: 'clave'}); assert.deepEqual(pedir({desde: 1}), {error: 'clave'}); assert.equal(lecturas, 0);
+assert.deepEqual(pedir({clave: 'mala', desde: 1}), {error: 'clave'}); assert.deepEqual(pedir({desde: 1}), {error: 'clave'}); assert.deepEqual(pedir({clave: createHash('sha256').update(K).digest('hex'), desde: 1}), {error: 'clave'}); assert.equal(lecturas, 0);
 const ok = pedir({clave: K, desde: 1, vistos: ['visto']});
 assert.deepEqual([ok.avisos.map(x => x.id), ok.sinLeer, ok.faltan], [['ok'], ['falso'], 0]);
 console.log('Correo: todo bien');

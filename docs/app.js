@@ -243,6 +243,7 @@ function revisar() {
   });
 }
 
+const huella = async t => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].map(b => b.toString(16).padStart(2, '0')).join('');
 async function copiar(texto, b) {
   try { await navigator.clipboard.writeText(texto); b.textContent = 'Copiado ✓'; } catch { error('Tu navegador no permitió copiar. Prueba en Chrome.'); }
 }
@@ -256,8 +257,7 @@ function conectar() {
     <li>Reemplaza todo el contenido de <b>Código.gs</b> por el código, y guarda ambos archivos.<br><button class="boton" type="button" data-accion="copiar-codigo">Copiar código</button></li>
     <li>Toca <b>Implementar &gt; Nueva implementación</b>, tipo <b>Aplicación web</b>. Ejecutar como: <b>Yo</b>. Acceso: <b>Cualquier usuario</b>. Luego <b>Implementar</b> y autoriza.<br><span class="sub">Google avisará que no verificó la app: es la tuya. Entra en Configuración avanzada para continuar.</span></li>
     <li>Copia la <b>URL de la aplicación web</b> y pégala aquí.</li></ol>
-    <label class="campo">URL de la aplicación web<input name="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>
-    <p class="sub">El código copiado incluye una clave secreta. No lo compartas.</p>`, 'Conectar', d => {
+    <label class="campo">URL de la aplicación web<input name="url" inputmode="url" autocomplete="off" placeholder="https://script.google.com/macros/s/…/exec"></label>`, 'Conectar', d => {
     const url = d.get('url').trim();
     if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) return error('La URL debe empezar con https://script.google.com/macros/s/ y terminar en /exec.');
     correo.url = url; correo.ultima = 0; if (!guardarCorreo()) return; if (!estado.movimientos.length && estado.moneda !== 'CLP') { estado.moneda = 'CLP'; guardar(); } cerrar(); buscarCorreo(true);
@@ -297,7 +297,7 @@ const acciones = {
   conectar, revisar,
   'buscar-correo': () => buscarCorreo(true),
   'copiar-permisos': async b => { try { copiar(await traer('correo-permisos.json'), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
-  'copiar-codigo': async b => { try { copiar((await traer('correo.gs.txt')).replace('__CLAVE__', correo.clave), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
+  'copiar-codigo': async b => { try { copiar((await traer('correo.gs.txt')).replace('__HUELLA__', await huella(correo.clave)), b); } catch { error('No se pudo cargar. Revisa tu internet.'); } },
   desconectar: () => abrir('¿Desconectar tu correo?', '<p>Los movimientos ya agregados se conservan. Para quitar también el lector, borra el proyecto en script.google.com.</p>', 'Desconectar', () => {
     correo = {clave:'', url:'', dolar:correo.dolar, ultima:0, pendientes:[], sinLeer:[], ignorados:[]}; if (guardarCorreo()) aviso('Correo desconectado'); cerrar(); pintar(); }),
   mes: b => { mes = moverMes(mes, +b.dataset.paso); pintar(); },

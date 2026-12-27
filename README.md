@@ -13,7 +13,7 @@ App web personal para registrar ingresos y gastos. Costo: $0.
 
 En Ajustes > Conectar mi correo, la app guía la creación de un lector en tu Google Apps Script (gratis). Lee con permiso de solo lectura los avisos de compras, transferencias, pagos de comercios y cuotas de crédito, y devuelve a la app solo fecha, monto y comercio.
 
-- La URL del lector es pública, pero no responde sin la clave secreta que genera la app. La clave no va en este repositorio ni en los respaldos.
+- La URL del lector es pública, pero no responde sin la clave secreta que genera la app. El lector guarda solo la huella SHA-256 de la clave. La clave no va en este repositorio ni en los respaldos.
 - Ajustes > Pasar al celular muestra un código QR para usar la misma conexión en otro dispositivo. Cada dispositivo guarda sus propios movimientos.
 - El pago de la tarjeta de crédito no se importa: las compras ya cuentan como gasto.
 - Los abonos y el sueldo solo aparecen si el banco manda un aviso de transferencia recibida.

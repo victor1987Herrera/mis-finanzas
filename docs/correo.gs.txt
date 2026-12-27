@@ -1,7 +1,7 @@
 // Lector de avisos de Banco de Chile para Mis Finanzas.
 // Vive en tu cuenta de Google, solo lee, y responde únicamente a quien tenga la clave.
-// No compartas este código una vez copiado: incluye tu clave.
-const CLAVE = '__CLAVE__';
+// Aquí solo está la huella SHA-256 de la clave, que sirve para comprobarla pero no para averiguarla.
+const HUELLA = '__HUELLA__';
 const REMITENTES = ['enviodigital@bancochile.cl', 'serviciodetransferencias@bancochile.cl', 'serviciotransferencias@bancochile.cl'];
 const ASUNTOS = ['Cargo en Cuenta', 'Compra con Tarjeta de Crédito', 'Transferencia a Terceros', 'Transferencias de Fondos', 'Aviso de transferencia de fondos', 'Pago de Comercios', 'Comprobante Pago Credito Consumo'];
 const POR_TANDA = 50;
@@ -10,9 +10,13 @@ function doPost(e) {
   let r;
   try {
     const p = JSON.parse(e.postData.contents);
-    r = CLAVE.length < 32 || p.clave !== CLAVE ? {error: 'clave'} : buscar(p);
+    r = typeof p.clave !== 'string' || huella(p.clave) !== HUELLA ? {error: 'clave'} : buscar(p);
   } catch (x) { r = {error: 'lectura'}; }
   return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function huella(t) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, t).map(b => ((b + 256) % 256).toString(16).padStart(2, '0')).join('');
 }
 
 function buscar(p) {
